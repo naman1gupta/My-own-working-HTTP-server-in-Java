@@ -86,7 +86,11 @@ public class Main {
 
               String response;
               if ("/".equals(path)) {
-                response = "HTTP/1.1 200 OK\r\n\r\n";
+                if (shouldClose) {
+                  response = "HTTP/1.1 200 OK\r\nConnection: close\r\n\r\n";
+                } else {
+                  response = "HTTP/1.1 200 OK\r\n\r\n";
+                }
                 outputStream.write(response.getBytes(StandardCharsets.US_ASCII));
                 outputStream.flush();
               } else if (path.startsWith("/echo/")) {
@@ -117,6 +121,9 @@ public class Main {
                   header.append("HTTP/1.1 200 OK\r\n");
                   header.append("Content-Type: text/plain\r\n");
                   header.append("Content-Encoding: gzip\r\n");
+                  if (shouldClose) {
+                    header.append("Connection: close\r\n");
+                  }
                   header.append("Content-Length: ").append(compressed.length).append("\r\n");
                   header.append("\r\n");
                   outputStream.write(header.toString().getBytes(StandardCharsets.US_ASCII));
@@ -127,6 +134,9 @@ public class Main {
                   StringBuilder sb = new StringBuilder();
                   sb.append("HTTP/1.1 200 OK\r\n");
                   sb.append("Content-Type: text/plain\r\n");
+                  if (shouldClose) {
+                    sb.append("Connection: close\r\n");
+                  }
                   sb.append("Content-Length: ").append(contentLength).append("\r\n");
                   sb.append("\r\n");
                   sb.append(body);
@@ -137,16 +147,25 @@ public class Main {
               } else if ("/user-agent".equals(path)) {
                 String userAgent = headers.getOrDefault("user-agent", "");
                 int contentLength = userAgent.getBytes(StandardCharsets.US_ASCII).length;
-                response = "HTTP/1.1 200 OK\r\n" +
-                           "Content-Type: text/plain\r\n" +
-                           "Content-Length: " + contentLength + "\r\n" +
-                           "\r\n" +
-                           userAgent;
+                StringBuilder sb = new StringBuilder();
+                sb.append("HTTP/1.1 200 OK\r\n");
+                sb.append("Content-Type: text/plain\r\n");
+                if (shouldClose) {
+                  sb.append("Connection: close\r\n");
+                }
+                sb.append("Content-Length: ").append(contentLength).append("\r\n");
+                sb.append("\r\n");
+                sb.append(userAgent);
+                response = sb.toString();
                 outputStream.write(response.getBytes(StandardCharsets.US_ASCII));
                 outputStream.flush();
               } else if (path.startsWith("/files/")) {
                 if (filesRoot == null) {
-                  response = "HTTP/1.1 404 Not Found\r\n\r\n";
+                  if (shouldClose) {
+                    response = "HTTP/1.1 404 Not Found\r\nConnection: close\r\n\r\n";
+                  } else {
+                    response = "HTTP/1.1 404 Not Found\r\n\r\n";
+                  }
                   outputStream.write(response.getBytes(StandardCharsets.US_ASCII));
                   outputStream.flush();
                 } else {
@@ -173,39 +192,66 @@ public class Main {
                     byte[] fileWriteBytes = bodyStr.getBytes(StandardCharsets.US_ASCII);
                     try {
                       Files.write(filePath, fileWriteBytes);
-                      String header = "HTTP/1.1 201 Created\r\n\r\n";
-                      outputStream.write(header.getBytes(StandardCharsets.US_ASCII));
+                      if (shouldClose) {
+                        String header = "HTTP/1.1 201 Created\r\nConnection: close\r\n\r\n";
+                        outputStream.write(header.getBytes(StandardCharsets.US_ASCII));
+                      } else {
+                        String header = "HTTP/1.1 201 Created\r\n\r\n";
+                        outputStream.write(header.getBytes(StandardCharsets.US_ASCII));
+                      }
                       outputStream.flush();
                     } catch (IOException e) {
-                      String err = "HTTP/1.1 500 Internal Server Error\r\n\r\n";
-                      outputStream.write(err.getBytes(StandardCharsets.US_ASCII));
+                      if (shouldClose) {
+                        String err = "HTTP/1.1 500 Internal Server Error\r\nConnection: close\r\n\r\n";
+                        outputStream.write(err.getBytes(StandardCharsets.US_ASCII));
+                      } else {
+                        String err = "HTTP/1.1 500 Internal Server Error\r\n\r\n";
+                        outputStream.write(err.getBytes(StandardCharsets.US_ASCII));
+                      }
                       outputStream.flush();
                     }
                   } else {
                     if (Files.exists(filePath) && Files.isRegularFile(filePath)) {
                       try {
                         byte[] fileBytes = Files.readAllBytes(filePath);
-                        String header = "HTTP/1.1 200 OK\r\n" +
-                                        "Content-Type: application/octet-stream\r\n" +
-                                        "Content-Length: " + fileBytes.length + "\r\n" +
-                                        "\r\n";
-                        outputStream.write(header.getBytes(StandardCharsets.US_ASCII));
+                        StringBuilder header = new StringBuilder();
+                        header.append("HTTP/1.1 200 OK\r\n");
+                        header.append("Content-Type: application/octet-stream\r\n");
+                        if (shouldClose) {
+                          header.append("Connection: close\r\n");
+                        }
+                        header.append("Content-Length: ").append(fileBytes.length).append("\r\n");
+                        header.append("\r\n");
+                        outputStream.write(header.toString().getBytes(StandardCharsets.US_ASCII));
                         outputStream.write(fileBytes);
                         outputStream.flush();
                       } catch (IOException e) {
-                        String err = "HTTP/1.1 404 Not Found\r\n\r\n";
-                        outputStream.write(err.getBytes(StandardCharsets.US_ASCII));
+                        if (shouldClose) {
+                          String err = "HTTP/1.1 404 Not Found\r\nConnection: close\r\n\r\n";
+                          outputStream.write(err.getBytes(StandardCharsets.US_ASCII));
+                        } else {
+                          String err = "HTTP/1.1 404 Not Found\r\n\r\n";
+                          outputStream.write(err.getBytes(StandardCharsets.US_ASCII));
+                        }
                         outputStream.flush();
                       }
                     } else {
-                      response = "HTTP/1.1 404 Not Found\r\n\r\n";
+                      if (shouldClose) {
+                        response = "HTTP/1.1 404 Not Found\r\nConnection: close\r\n\r\n";
+                      } else {
+                        response = "HTTP/1.1 404 Not Found\r\n\r\n";
+                      }
                       outputStream.write(response.getBytes(StandardCharsets.US_ASCII));
                       outputStream.flush();
                     }
                   }
                 }
               } else {
-                response = "HTTP/1.1 404 Not Found\r\n\r\n";
+                if (shouldClose) {
+                  response = "HTTP/1.1 404 Not Found\r\nConnection: close\r\n\r\n";
+                } else {
+                  response = "HTTP/1.1 404 Not Found\r\n\r\n";
+                }
                 outputStream.write(response.getBytes(StandardCharsets.US_ASCII));
                 outputStream.flush();
               }
