@@ -7,6 +7,9 @@ import java.io.BufferedReader;
 import java.io.InputStreamReader;
 import java.util.HashMap;
 import java.util.Map;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.nio.file.Paths;
 
 public class Main {
   public static void main(String[] args) {
@@ -14,6 +17,16 @@ public class Main {
     System.out.println("Logs from your program will appear here!");
 
     try {
+      // Parse --directory flag
+      String baseDirectory = null;
+      for (int i = 0; i < args.length - 1; i++) {
+        if ("--directory".equals(args[i])) {
+          baseDirectory = args[i + 1];
+          break;
+        }
+      }
+      final String filesRoot = baseDirectory;
+
       ServerSocket serverSocket = new ServerSocket(4221);
     
       // Since the tester restarts your program quite often, setting SO_REUSEADDR
@@ -59,6 +72,8 @@ public class Main {
             String response;
             if ("/".equals(path)) {
               response = "HTTP/1.1 200 OK\r\n\r\n";
+              outputStream.write(response.getBytes(StandardCharsets.US_ASCII));
+              outputStream.flush();
             } else if (path.startsWith("/echo/")) {
               String body = path.substring("/echo/".length());
               int contentLength = body.getBytes(StandardCharsets.UTF_8).length;
@@ -67,6 +82,8 @@ public class Main {
                          "Content-Length: " + contentLength + "\r\n" +
                          "\r\n" +
                          body;
+              outputStream.write(response.getBytes(StandardCharsets.US_ASCII));
+              outputStream.flush();
             } else if ("/user-agent".equals(path)) {
               String userAgent = headers.getOrDefault("user-agent", "");
               int contentLength = userAgent.getBytes(StandardCharsets.US_ASCII).length;
@@ -75,12 +92,42 @@ public class Main {
                          "Content-Length: " + contentLength + "\r\n" +
                          "\r\n" +
                          userAgent;
+              outputStream.write(response.getBytes(StandardCharsets.US_ASCII));
+              outputStream.flush();
+            } else if (path.startsWith("/files/")) {
+              if (filesRoot == null) {
+                response = "HTTP/1.1 404 Not Found\r\n\r\n";
+                outputStream.write(response.getBytes(StandardCharsets.US_ASCII));
+                outputStream.flush();
+              } else {
+                String filename = path.substring("/files/".length());
+                Path filePath = Paths.get(filesRoot, filename);
+                if (Files.exists(filePath) && Files.isRegularFile(filePath)) {
+                  try {
+                    byte[] fileBytes = Files.readAllBytes(filePath);
+                    String header = "HTTP/1.1 200 OK\r\n" +
+                                    "Content-Type: application/octet-stream\r\n" +
+                                    "Content-Length: " + fileBytes.length + "\r\n" +
+                                    "\r\n";
+                    outputStream.write(header.getBytes(StandardCharsets.US_ASCII));
+                    outputStream.write(fileBytes);
+                    outputStream.flush();
+                  } catch (IOException e) {
+                    String err = "HTTP/1.1 404 Not Found\r\n\r\n";
+                    outputStream.write(err.getBytes(StandardCharsets.US_ASCII));
+                    outputStream.flush();
+                  }
+                } else {
+                  response = "HTTP/1.1 404 Not Found\r\n\r\n";
+                  outputStream.write(response.getBytes(StandardCharsets.US_ASCII));
+                  outputStream.flush();
+                }
+              }
             } else {
               response = "HTTP/1.1 404 Not Found\r\n\r\n";
+              outputStream.write(response.getBytes(StandardCharsets.US_ASCII));
+              outputStream.flush();
             }
-
-            outputStream.write(response.getBytes(StandardCharsets.US_ASCII));
-            outputStream.flush();
           } catch (IOException e) {
             System.out.println("IOException: " + e.getMessage());
           } finally {
