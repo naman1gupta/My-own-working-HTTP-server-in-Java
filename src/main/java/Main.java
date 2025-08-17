@@ -41,6 +41,14 @@ public class Main {
         String response;
         if ("/".equals(path)) {
           response = "HTTP/1.1 200 OK\r\n\r\n";
+        } else if (path.startsWith("/echo/")) {
+          String body = path.substring("/echo/".length());
+          int contentLength = body.getBytes(StandardCharsets.UTF_8).length;
+          response = "HTTP/1.1 200 OK\r\n" +
+                     "Content-Type: text/plain\r\n" +
+                     "Content-Length: " + contentLength + "\r\n" +
+                     "\r\n" +
+                     body;
         } else {
           response = "HTTP/1.1 404 Not Found\r\n\r\n";
         }
