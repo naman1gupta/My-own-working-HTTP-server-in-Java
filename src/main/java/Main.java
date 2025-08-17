@@ -81,11 +81,30 @@ public class Main {
             } else if (path.startsWith("/echo/")) {
               String body = path.substring("/echo/".length());
               int contentLength = body.getBytes(StandardCharsets.UTF_8).length;
-              response = "HTTP/1.1 200 OK\r\n" +
-                         "Content-Type: text/plain\r\n" +
-                         "Content-Length: " + contentLength + "\r\n" +
-                         "\r\n" +
-                         body;
+
+              boolean gzipAccepted = false;
+              String acceptEncoding = headers.get("accept-encoding");
+              if (acceptEncoding != null) {
+                String[] encodings = acceptEncoding.split(",");
+                for (String enc : encodings) {
+                  if (enc.trim().equalsIgnoreCase("gzip")) {
+                    gzipAccepted = true;
+                    break;
+                  }
+                }
+              }
+
+              StringBuilder sb = new StringBuilder();
+              sb.append("HTTP/1.1 200 OK\r\n");
+              sb.append("Content-Type: text/plain\r\n");
+              if (gzipAccepted) {
+                sb.append("Content-Encoding: gzip\r\n");
+              }
+              sb.append("Content-Length: ").append(contentLength).append("\r\n");
+              sb.append("\r\n");
+              sb.append(body);
+
+              response = sb.toString();
               outputStream.write(response.getBytes(StandardCharsets.US_ASCII));
               outputStream.flush();
             } else if ("/user-agent".equals(path)) {
