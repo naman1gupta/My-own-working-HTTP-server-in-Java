@@ -10,6 +10,8 @@ import java.util.Map;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.nio.file.Paths;
+import java.io.ByteArrayOutputStream;
+import java.util.zip.GZIPOutputStream;
 
 public class Main {
   public static void main(String[] args) {
@@ -80,7 +82,7 @@ public class Main {
               outputStream.flush();
             } else if (path.startsWith("/echo/")) {
               String body = path.substring("/echo/".length());
-              int contentLength = body.getBytes(StandardCharsets.UTF_8).length;
+              byte[] bodyBytes = body.getBytes(StandardCharsets.UTF_8);
 
               boolean gzipAccepted = false;
               String acceptEncoding = headers.get("accept-encoding");
@@ -94,19 +96,35 @@ public class Main {
                 }
               }
 
-              StringBuilder sb = new StringBuilder();
-              sb.append("HTTP/1.1 200 OK\r\n");
-              sb.append("Content-Type: text/plain\r\n");
               if (gzipAccepted) {
-                sb.append("Content-Encoding: gzip\r\n");
+                byte[] compressed;
+                try {
+                  compressed = gzipCompress(bodyBytes);
+                } catch (IOException e) {
+                  compressed = bodyBytes;
+                  gzipAccepted = false;
+                }
+                StringBuilder header = new StringBuilder();
+                header.append("HTTP/1.1 200 OK\r\n");
+                header.append("Content-Type: text/plain\r\n");
+                header.append("Content-Encoding: gzip\r\n");
+                header.append("Content-Length: ").append(compressed.length).append("\r\n");
+                header.append("\r\n");
+                outputStream.write(header.toString().getBytes(StandardCharsets.US_ASCII));
+                outputStream.write(compressed);
+                outputStream.flush();
+              } else {
+                int contentLength = bodyBytes.length;
+                StringBuilder sb = new StringBuilder();
+                sb.append("HTTP/1.1 200 OK\r\n");
+                sb.append("Content-Type: text/plain\r\n");
+                sb.append("Content-Length: ").append(contentLength).append("\r\n");
+                sb.append("\r\n");
+                sb.append(body);
+                response = sb.toString();
+                outputStream.write(response.getBytes(StandardCharsets.US_ASCII));
+                outputStream.flush();
               }
-              sb.append("Content-Length: ").append(contentLength).append("\r\n");
-              sb.append("\r\n");
-              sb.append(body);
-
-              response = sb.toString();
-              outputStream.write(response.getBytes(StandardCharsets.US_ASCII));
-              outputStream.flush();
             } else if ("/user-agent".equals(path)) {
               String userAgent = headers.getOrDefault("user-agent", "");
               int contentLength = userAgent.getBytes(StandardCharsets.US_ASCII).length;
@@ -143,9 +161,9 @@ public class Main {
                     totalRead += read;
                   }
                   String bodyStr = new String(bodyChars, 0, totalRead);
-                  byte[] bodyBytes = bodyStr.getBytes(StandardCharsets.US_ASCII);
+                  byte[] fileWriteBytes = bodyStr.getBytes(StandardCharsets.US_ASCII);
                   try {
-                    Files.write(filePath, bodyBytes);
+                    Files.write(filePath, fileWriteBytes);
                     String header = "HTTP/1.1 201 Created\r\n\r\n";
                     outputStream.write(header.getBytes(StandardCharsets.US_ASCII));
                     outputStream.flush();
@@ -193,5 +211,13 @@ public class Main {
     } catch (IOException e) {
       System.out.println("IOException: " + e.getMessage());
     }
+  }
+
+  private static byte[] gzipCompress(byte[] input) throws IOException {
+    ByteArrayOutputStream byteArrayOutputStream = new ByteArrayOutputStream();
+    GZIPOutputStream gzipOutputStream = new GZIPOutputStream(byteArrayOutputStream);
+    gzipOutputStream.write(input);
+    gzipOutputStream.close();
+    return byteArrayOutputStream.toByteArray();
   }
 }
