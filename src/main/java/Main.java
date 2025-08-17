@@ -45,12 +45,22 @@ public class Main {
             BufferedReader reader = new BufferedReader(
               new InputStreamReader(clientSocket.getInputStream(), StandardCharsets.US_ASCII)
             );
-            String requestLine = reader.readLine();
-            System.out.println("requestLine=" + requestLine);
+            OutputStream outputStream = clientSocket.getOutputStream();
 
-            String method = "GET";
-            String path = "/";
-            if (requestLine != null) {
+            while (true) {
+              String requestLine = reader.readLine();
+              System.out.println("requestLine=" + requestLine);
+
+              if (requestLine == null) {
+                break; // client closed connection
+              }
+              if (requestLine.isEmpty()) {
+                // Ignore stray CRLFs between requests
+                continue;
+              }
+
+              String method = "GET";
+              String path = "/";
               String[] parts = requestLine.split(" ");
               if (parts.length >= 1) {
                 method = parts[0];
@@ -58,147 +68,151 @@ public class Main {
               if (parts.length >= 2) {
                 path = parts[1];
               }
-            }
-            System.out.println("parsed path=" + path);
+              System.out.println("parsed path=" + path);
 
-            // Parse headers (case-insensitive)
-            Map<String, String> headers = new HashMap<>();
-            String headerLine;
-            while ((headerLine = reader.readLine()) != null && !headerLine.isEmpty()) {
-              int colonIndex = headerLine.indexOf(":");
-              if (colonIndex > -1) {
-                String name = headerLine.substring(0, colonIndex).trim().toLowerCase();
-                String value = headerLine.substring(colonIndex + 1).trim();
-                headers.put(name, value);
-              }
-            }
-
-            OutputStream outputStream = clientSocket.getOutputStream();
-
-            String response;
-            if ("/".equals(path)) {
-              response = "HTTP/1.1 200 OK\r\n\r\n";
-              outputStream.write(response.getBytes(StandardCharsets.US_ASCII));
-              outputStream.flush();
-            } else if (path.startsWith("/echo/")) {
-              String body = path.substring("/echo/".length());
-              byte[] bodyBytes = body.getBytes(StandardCharsets.UTF_8);
-
-              boolean gzipAccepted = false;
-              String acceptEncoding = headers.get("accept-encoding");
-              if (acceptEncoding != null) {
-                String[] encodings = acceptEncoding.split(",");
-                for (String enc : encodings) {
-                  if (enc.trim().equalsIgnoreCase("gzip")) {
-                    gzipAccepted = true;
-                    break;
-                  }
+              // Parse headers (case-insensitive)
+              Map<String, String> headers = new HashMap<>();
+              String headerLine;
+              while ((headerLine = reader.readLine()) != null && !headerLine.isEmpty()) {
+                int colonIndex = headerLine.indexOf(":");
+                if (colonIndex > -1) {
+                  String name = headerLine.substring(0, colonIndex).trim().toLowerCase();
+                  String value = headerLine.substring(colonIndex + 1).trim();
+                  headers.put(name, value);
                 }
               }
 
-              if (gzipAccepted) {
-                byte[] compressed;
-                try {
-                  compressed = gzipCompress(bodyBytes);
-                } catch (IOException e) {
-                  compressed = bodyBytes;
-                  gzipAccepted = false;
-                }
-                StringBuilder header = new StringBuilder();
-                header.append("HTTP/1.1 200 OK\r\n");
-                header.append("Content-Type: text/plain\r\n");
-                header.append("Content-Encoding: gzip\r\n");
-                header.append("Content-Length: ").append(compressed.length).append("\r\n");
-                header.append("\r\n");
-                outputStream.write(header.toString().getBytes(StandardCharsets.US_ASCII));
-                outputStream.write(compressed);
-                outputStream.flush();
-              } else {
-                int contentLength = bodyBytes.length;
-                StringBuilder sb = new StringBuilder();
-                sb.append("HTTP/1.1 200 OK\r\n");
-                sb.append("Content-Type: text/plain\r\n");
-                sb.append("Content-Length: ").append(contentLength).append("\r\n");
-                sb.append("\r\n");
-                sb.append(body);
-                response = sb.toString();
+              boolean shouldClose = "close".equalsIgnoreCase(headers.getOrDefault("connection", ""));
+
+              String response;
+              if ("/".equals(path)) {
+                response = "HTTP/1.1 200 OK\r\n\r\n";
                 outputStream.write(response.getBytes(StandardCharsets.US_ASCII));
                 outputStream.flush();
-              }
-            } else if ("/user-agent".equals(path)) {
-              String userAgent = headers.getOrDefault("user-agent", "");
-              int contentLength = userAgent.getBytes(StandardCharsets.US_ASCII).length;
-              response = "HTTP/1.1 200 OK\r\n" +
-                         "Content-Type: text/plain\r\n" +
-                         "Content-Length: " + contentLength + "\r\n" +
-                         "\r\n" +
-                         userAgent;
-              outputStream.write(response.getBytes(StandardCharsets.US_ASCII));
-              outputStream.flush();
-            } else if (path.startsWith("/files/")) {
-              if (filesRoot == null) {
-                response = "HTTP/1.1 404 Not Found\r\n\r\n";
-                outputStream.write(response.getBytes(StandardCharsets.US_ASCII));
-                outputStream.flush();
-              } else {
-                String filename = path.substring("/files/".length());
-                Path filePath = Paths.get(filesRoot, filename);
-                if ("POST".equalsIgnoreCase(method)) {
-                  String contentLengthHeader = headers.get("content-length");
-                  int contentLength = 0;
-                  if (contentLengthHeader != null && !contentLengthHeader.isEmpty()) {
-                    try {
-                      contentLength = Integer.parseInt(contentLengthHeader);
-                    } catch (NumberFormatException ignored) {}
-                  }
-                  char[] bodyChars = new char[contentLength];
-                  int totalRead = 0;
-                  while (totalRead < contentLength) {
-                    int read = reader.read(bodyChars, totalRead, contentLength - totalRead);
-                    if (read == -1) {
+              } else if (path.startsWith("/echo/")) {
+                String body = path.substring("/echo/".length());
+                byte[] bodyBytes = body.getBytes(StandardCharsets.UTF_8);
+
+                boolean gzipAccepted = false;
+                String acceptEncoding = headers.get("accept-encoding");
+                if (acceptEncoding != null) {
+                  String[] encodings = acceptEncoding.split(",");
+                  for (String enc : encodings) {
+                    if (enc.trim().equalsIgnoreCase("gzip")) {
+                      gzipAccepted = true;
                       break;
                     }
-                    totalRead += read;
                   }
-                  String bodyStr = new String(bodyChars, 0, totalRead);
-                  byte[] fileWriteBytes = bodyStr.getBytes(StandardCharsets.US_ASCII);
+                }
+
+                if (gzipAccepted) {
+                  byte[] compressed;
                   try {
-                    Files.write(filePath, fileWriteBytes);
-                    String header = "HTTP/1.1 201 Created\r\n\r\n";
-                    outputStream.write(header.getBytes(StandardCharsets.US_ASCII));
-                    outputStream.flush();
+                    compressed = gzipCompress(bodyBytes);
                   } catch (IOException e) {
-                    String err = "HTTP/1.1 500 Internal Server Error\r\n\r\n";
-                    outputStream.write(err.getBytes(StandardCharsets.US_ASCII));
-                    outputStream.flush();
+                    compressed = bodyBytes;
+                    gzipAccepted = false;
                   }
+                  StringBuilder header = new StringBuilder();
+                  header.append("HTTP/1.1 200 OK\r\n");
+                  header.append("Content-Type: text/plain\r\n");
+                  header.append("Content-Encoding: gzip\r\n");
+                  header.append("Content-Length: ").append(compressed.length).append("\r\n");
+                  header.append("\r\n");
+                  outputStream.write(header.toString().getBytes(StandardCharsets.US_ASCII));
+                  outputStream.write(compressed);
+                  outputStream.flush();
                 } else {
-                  if (Files.exists(filePath) && Files.isRegularFile(filePath)) {
+                  int contentLength = bodyBytes.length;
+                  StringBuilder sb = new StringBuilder();
+                  sb.append("HTTP/1.1 200 OK\r\n");
+                  sb.append("Content-Type: text/plain\r\n");
+                  sb.append("Content-Length: ").append(contentLength).append("\r\n");
+                  sb.append("\r\n");
+                  sb.append(body);
+                  response = sb.toString();
+                  outputStream.write(response.getBytes(StandardCharsets.US_ASCII));
+                  outputStream.flush();
+                }
+              } else if ("/user-agent".equals(path)) {
+                String userAgent = headers.getOrDefault("user-agent", "");
+                int contentLength = userAgent.getBytes(StandardCharsets.US_ASCII).length;
+                response = "HTTP/1.1 200 OK\r\n" +
+                           "Content-Type: text/plain\r\n" +
+                           "Content-Length: " + contentLength + "\r\n" +
+                           "\r\n" +
+                           userAgent;
+                outputStream.write(response.getBytes(StandardCharsets.US_ASCII));
+                outputStream.flush();
+              } else if (path.startsWith("/files/")) {
+                if (filesRoot == null) {
+                  response = "HTTP/1.1 404 Not Found\r\n\r\n";
+                  outputStream.write(response.getBytes(StandardCharsets.US_ASCII));
+                  outputStream.flush();
+                } else {
+                  String filename = path.substring("/files/".length());
+                  Path filePath = Paths.get(filesRoot, filename);
+                  if ("POST".equalsIgnoreCase(method)) {
+                    String contentLengthHeader = headers.get("content-length");
+                    int contentLength = 0;
+                    if (contentLengthHeader != null && !contentLengthHeader.isEmpty()) {
+                      try {
+                        contentLength = Integer.parseInt(contentLengthHeader);
+                      } catch (NumberFormatException ignored) {}
+                    }
+                    char[] bodyChars = new char[contentLength];
+                    int totalRead = 0;
+                    while (totalRead < contentLength) {
+                      int read = reader.read(bodyChars, totalRead, contentLength - totalRead);
+                      if (read == -1) {
+                        break;
+                      }
+                      totalRead += read;
+                    }
+                    String bodyStr = new String(bodyChars, 0, totalRead);
+                    byte[] fileWriteBytes = bodyStr.getBytes(StandardCharsets.US_ASCII);
                     try {
-                      byte[] fileBytes = Files.readAllBytes(filePath);
-                      String header = "HTTP/1.1 200 OK\r\n" +
-                                      "Content-Type: application/octet-stream\r\n" +
-                                      "Content-Length: " + fileBytes.length + "\r\n" +
-                                      "\r\n";
+                      Files.write(filePath, fileWriteBytes);
+                      String header = "HTTP/1.1 201 Created\r\n\r\n";
                       outputStream.write(header.getBytes(StandardCharsets.US_ASCII));
-                      outputStream.write(fileBytes);
                       outputStream.flush();
                     } catch (IOException e) {
-                      String err = "HTTP/1.1 404 Not Found\r\n\r\n";
+                      String err = "HTTP/1.1 500 Internal Server Error\r\n\r\n";
                       outputStream.write(err.getBytes(StandardCharsets.US_ASCII));
                       outputStream.flush();
                     }
                   } else {
-                    response = "HTTP/1.1 404 Not Found\r\n\r\n";
-                    outputStream.write(response.getBytes(StandardCharsets.US_ASCII));
-                    outputStream.flush();
+                    if (Files.exists(filePath) && Files.isRegularFile(filePath)) {
+                      try {
+                        byte[] fileBytes = Files.readAllBytes(filePath);
+                        String header = "HTTP/1.1 200 OK\r\n" +
+                                        "Content-Type: application/octet-stream\r\n" +
+                                        "Content-Length: " + fileBytes.length + "\r\n" +
+                                        "\r\n";
+                        outputStream.write(header.getBytes(StandardCharsets.US_ASCII));
+                        outputStream.write(fileBytes);
+                        outputStream.flush();
+                      } catch (IOException e) {
+                        String err = "HTTP/1.1 404 Not Found\r\n\r\n";
+                        outputStream.write(err.getBytes(StandardCharsets.US_ASCII));
+                        outputStream.flush();
+                      }
+                    } else {
+                      response = "HTTP/1.1 404 Not Found\r\n\r\n";
+                      outputStream.write(response.getBytes(StandardCharsets.US_ASCII));
+                      outputStream.flush();
+                    }
                   }
                 }
+              } else {
+                response = "HTTP/1.1 404 Not Found\r\n\r\n";
+                outputStream.write(response.getBytes(StandardCharsets.US_ASCII));
+                outputStream.flush();
               }
-            } else {
-              response = "HTTP/1.1 404 Not Found\r\n\r\n";
-              outputStream.write(response.getBytes(StandardCharsets.US_ASCII));
-              outputStream.flush();
+
+              if (shouldClose) {
+                break;
+              }
             }
           } catch (IOException e) {
             System.out.println("IOException: " + e.getMessage());
