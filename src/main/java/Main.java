@@ -3,6 +3,8 @@ import java.io.OutputStream;
 import java.net.ServerSocket;
 import java.net.Socket;
 import java.nio.charset.StandardCharsets;
+import java.io.BufferedReader;
+import java.io.InputStreamReader;
 
 public class Main {
   public static void main(String[] args) {
@@ -16,16 +18,39 @@ public class Main {
       // ensures that we don't run into 'Address already in use' errors
       serverSocket.setReuseAddress(true);
     
-      Socket clientSocket = serverSocket.accept(); // Wait for connection from client.
-      System.out.println("accepted new connection");
+      // Handle multiple connections sequentially
+      while (true) {
+        Socket clientSocket = serverSocket.accept(); // Wait for connection from client.
+        System.out.println("accepted new connection");
 
-      OutputStream outputStream = clientSocket.getOutputStream();
-      String response = "HTTP/1.1 200 OK\r\n\r\n";
-      outputStream.write(response.getBytes(StandardCharsets.US_ASCII));
-      outputStream.flush();
+        BufferedReader reader = new BufferedReader(
+          new InputStreamReader(clientSocket.getInputStream(), StandardCharsets.US_ASCII)
+        );
+        String requestLine = reader.readLine();
 
-      clientSocket.close();
-      serverSocket.close();
+        String path = "/";
+        if (requestLine != null) {
+          String[] parts = requestLine.split(" ");
+          if (parts.length >= 2) {
+            path = parts[1];
+          }
+        }
+
+        OutputStream outputStream = clientSocket.getOutputStream();
+
+        String response;
+        if ("/".equals(path)) {
+          response = "HTTP/1.1 200 OK\r\n\r\n";
+        } else {
+          response = "HTTP/1.1 404 Not Found\r\n\r\n";
+        }
+
+        outputStream.write(response.getBytes(StandardCharsets.US_ASCII));
+        outputStream.flush();
+
+        clientSocket.close();
+      }
+      // serverSocket will remain open to accept further connections
     } catch (IOException e) {
       System.out.println("IOException: " + e.getMessage());
     }
