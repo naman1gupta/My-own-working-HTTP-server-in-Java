@@ -5,6 +5,8 @@ import java.net.Socket;
 import java.nio.charset.StandardCharsets;
 import java.io.BufferedReader;
 import java.io.InputStreamReader;
+import java.util.HashMap;
+import java.util.Map;
 
 public class Main {
   public static void main(String[] args) {
@@ -27,12 +29,26 @@ public class Main {
           new InputStreamReader(clientSocket.getInputStream(), StandardCharsets.US_ASCII)
         );
         String requestLine = reader.readLine();
+        System.out.println("requestLine=" + requestLine);
 
         String path = "/";
         if (requestLine != null) {
           String[] parts = requestLine.split(" ");
           if (parts.length >= 2) {
             path = parts[1];
+          }
+        }
+        System.out.println("parsed path=" + path);
+
+        // Parse headers (case-insensitive)
+        Map<String, String> headers = new HashMap<>();
+        String headerLine;
+        while ((headerLine = reader.readLine()) != null && !headerLine.isEmpty()) {
+          int colonIndex = headerLine.indexOf(":");
+          if (colonIndex > -1) {
+            String name = headerLine.substring(0, colonIndex).trim().toLowerCase();
+            String value = headerLine.substring(colonIndex + 1).trim();
+            headers.put(name, value);
           }
         }
 
@@ -49,6 +65,14 @@ public class Main {
                      "Content-Length: " + contentLength + "\r\n" +
                      "\r\n" +
                      body;
+        } else if ("/user-agent".equals(path)) {
+          String userAgent = headers.getOrDefault("user-agent", "");
+          int contentLength = userAgent.getBytes(StandardCharsets.US_ASCII).length;
+          response = "HTTP/1.1 200 OK\r\n" +
+                     "Content-Type: text/plain\r\n" +
+                     "Content-Length: " + contentLength + "\r\n" +
+                     "\r\n" +
+                     userAgent;
         } else {
           response = "HTTP/1.1 404 Not Found\r\n\r\n";
         }
