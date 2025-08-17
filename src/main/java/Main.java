@@ -46,9 +46,13 @@ public class Main {
             String requestLine = reader.readLine();
             System.out.println("requestLine=" + requestLine);
 
+            String method = "GET";
             String path = "/";
             if (requestLine != null) {
               String[] parts = requestLine.split(" ");
+              if (parts.length >= 1) {
+                method = parts[0];
+              }
               if (parts.length >= 2) {
                 path = parts[1];
               }
@@ -102,25 +106,56 @@ public class Main {
               } else {
                 String filename = path.substring("/files/".length());
                 Path filePath = Paths.get(filesRoot, filename);
-                if (Files.exists(filePath) && Files.isRegularFile(filePath)) {
+                if ("POST".equalsIgnoreCase(method)) {
+                  String contentLengthHeader = headers.get("content-length");
+                  int contentLength = 0;
+                  if (contentLengthHeader != null && !contentLengthHeader.isEmpty()) {
+                    try {
+                      contentLength = Integer.parseInt(contentLengthHeader);
+                    } catch (NumberFormatException ignored) {}
+                  }
+                  char[] bodyChars = new char[contentLength];
+                  int totalRead = 0;
+                  while (totalRead < contentLength) {
+                    int read = reader.read(bodyChars, totalRead, contentLength - totalRead);
+                    if (read == -1) {
+                      break;
+                    }
+                    totalRead += read;
+                  }
+                  String bodyStr = new String(bodyChars, 0, totalRead);
+                  byte[] bodyBytes = bodyStr.getBytes(StandardCharsets.US_ASCII);
                   try {
-                    byte[] fileBytes = Files.readAllBytes(filePath);
-                    String header = "HTTP/1.1 200 OK\r\n" +
-                                    "Content-Type: application/octet-stream\r\n" +
-                                    "Content-Length: " + fileBytes.length + "\r\n" +
-                                    "\r\n";
+                    Files.write(filePath, bodyBytes);
+                    String header = "HTTP/1.1 201 Created\r\n\r\n";
                     outputStream.write(header.getBytes(StandardCharsets.US_ASCII));
-                    outputStream.write(fileBytes);
                     outputStream.flush();
                   } catch (IOException e) {
-                    String err = "HTTP/1.1 404 Not Found\r\n\r\n";
+                    String err = "HTTP/1.1 500 Internal Server Error\r\n\r\n";
                     outputStream.write(err.getBytes(StandardCharsets.US_ASCII));
                     outputStream.flush();
                   }
                 } else {
-                  response = "HTTP/1.1 404 Not Found\r\n\r\n";
-                  outputStream.write(response.getBytes(StandardCharsets.US_ASCII));
-                  outputStream.flush();
+                  if (Files.exists(filePath) && Files.isRegularFile(filePath)) {
+                    try {
+                      byte[] fileBytes = Files.readAllBytes(filePath);
+                      String header = "HTTP/1.1 200 OK\r\n" +
+                                      "Content-Type: application/octet-stream\r\n" +
+                                      "Content-Length: " + fileBytes.length + "\r\n" +
+                                      "\r\n";
+                      outputStream.write(header.getBytes(StandardCharsets.US_ASCII));
+                      outputStream.write(fileBytes);
+                      outputStream.flush();
+                    } catch (IOException e) {
+                      String err = "HTTP/1.1 404 Not Found\r\n\r\n";
+                      outputStream.write(err.getBytes(StandardCharsets.US_ASCII));
+                      outputStream.flush();
+                    }
+                  } else {
+                    response = "HTTP/1.1 404 Not Found\r\n\r\n";
+                    outputStream.write(response.getBytes(StandardCharsets.US_ASCII));
+                    outputStream.flush();
+                  }
                 }
               }
             } else {
